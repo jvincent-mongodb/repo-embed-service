@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "repo-embed-orchestrator"
+version = "0.1.0"
+description = "Run orchestrator (with folded-in repository adapter) for the repository chunking and embedding service"
+requires-python = ">=3.11"
+dependencies = [
+    "pymongo>=4.6",
+    "redis>=5.0",
+    "pydantic>=2.5",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+repo-embed-orchestrator = "repo_embed_orchestrator.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

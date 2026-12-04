@@ -1,0 +1,52 @@
+# Repository Chunking and Embedding Service
+
+A modular Python service that indexes configured Git repository branches/paths into
+MongoDB Atlas for semantic retrieval by coding agents. Source files are parsed with
+Tree-sitter into logical chunks, embedded locally with Voyage-4-nano, and stored with
+full source metadata. Incremental runs refresh only changed or deleted files.
+
+Development spec: [Repository Chunking and Embedding Service — Development Specification](https://docs.google.com/document/d/1dEGuNk9VT_rct89N-KsQucUBvfvT_w3KmBoq_iVTy5I/edit?tab=t.0)
+
+## Architecture
+
+A scheduled run produces UUID-backed per-file artifacts; Redis carries `new_file` and
+`new_chunk` events between worker pools; an intermediate data store holds file/chunk
+artifacts; chunk and run-state records persist in MongoDB Atlas. Stages communicate
+through versioned interfaces and artifact contracts so the MVP can run in one process
+while supporting separation into independent services and worker pools later.
+
+## Services
+
+| Directory | Role |
+| --- | --- |
+| `services/launcher` | Long-lived launcher submitting a distinct, isolated Kubernetes Job per run (CronJob acceptable for MVP). Applies concurrency and duplicate-run controls; preserves per-run manifest, logs, and outcome. |
+| `services/orchestrator` | Run orchestrator (includes the repository adapter): creates run IDs, loads/validates inventory, performs inventory-removal purges before Git comparison, authenticates to Git with read-only credentials and resolves configured branches, computes the changed-path set via tree diffs, deletes stale Atlas chunks, dispatches replacement work, and advances branch cursors only after required work succeeds. |
+| `services/tree-sitter-service` | Internal FastAPI parsing service. Maps file extensions to versioned Tree-sitter grammars via a language registry, returns structural sections with source ranges and hierarchy metadata. CPU-bound parsing runs under bounded execution, off the event loop. |
+| `services/chunker-worker` | Worker pool consuming `new_file` events. Retrieves source artifacts by UUID, calls the Tree-sitter service, applies logical-section chunking plus configured size/overlap policies, stores chunk artifacts, and publishes `new_chunk` events. Reconciles its own orphaned source-file artifacts. |
+| `services/embedding-service` | Internal FastAPI service hosting the local Voyage-4-nano model, loaded once per process. Exposes a bounded-batch `embed(texts) -> vectors` interface with bounded inference concurrency; no synchronous CPU inference on the event loop. |
+| `services/embedding-worker` | Worker pool consuming `new_chunk` events (one in-flight request per worker by default). Calls the embedding service, awaits vectors, and idempotently writes chunk/embedding records to Atlas — acknowledging the Redis event only after the write is durable. Owns Atlas chunk persistence (no separate writer service) and reconciles its own orphaned chunk artifacts. |
+
+## Shared infrastructure (not services)
+
+- **Redis** — list queues (`LPUSH` publish / `RPOP` consume) carrying small
+  `new_file` / `new_chunk` events (event ID, artifact UUID, stage, routing/trace
+  metadata only — no payloads). No broker-side ack: each worker's
+  consume → process → deliver cycle is binding until completion, which bounds
+  in-flight work to one item per worker; lost items are covered by run-level retry
+  because the orchestrator never advances the branch cursor early.
+- **Intermediate artifact store** — UUID-addressable source-file and chunk artifacts;
+  may be a dedicated collection in the main Atlas deployment (configurable).
+- **MongoDB Atlas** — chunk collection, run-state collection, and Atlas Vector Search
+  index; index definitions are version-controlled and validated at startup.
+
+## Key invariants
+
+- Indexing state is tracked per `(repository_id, branch)`; cursors advance only after
+  all required purge and indexing work succeeds — every run is safe to retry.
+- The inventory-removal purge runs before Git change comparison; a purge failure stops
+  the branch before diffing and leaves cursor and snapshot unchanged.
+- Chunk identity includes `repository_id`, `branch`, and canonical repository-relative
+  `source_path`; content checksums are separate from UUID artifact identity.
+- Workers delete a consumed input artifact only after stage output is durable and any
+  next-stage event is published — and before fetching the next queue item.
+- Retries are capped at three per job after the initial attempt; schedule is daily.

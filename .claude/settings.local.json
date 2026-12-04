@@ -1,0 +1,7 @@
+{
+  "enabledMcpjsonServers": [
+    "github",
+    "mcp-atlassian",
+    "memoryd"
+  ]
+}
