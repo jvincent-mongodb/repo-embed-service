@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "repo-embed-chunker"
+version = "0.1.0"
+description = "Chunker worker pool: consumes new_file events, parses via the Tree-sitter service, produces chunk artifacts and new_chunk events"
+requires-python = ">=3.11"
+dependencies = [
+    "pymongo>=4.6",
+    "redis>=5.0",
+    "pydantic>=2.5",
+    "PyYAML>=6.0",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+repo-embed-chunker = "repo_embed_chunker.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
