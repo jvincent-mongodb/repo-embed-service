@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "repo-embed-embedding"
+version = "0.1.0"
+description = "Embedding service: internal FastAPI service hosting the local Voyage-4-nano model with bounded batches and bounded inference concurrency"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "pydantic>=2.5",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+# Local inference runtime for Voyage-4-nano (spec §8); installed only where
+# the service actually hosts the model, not in test/dev environments.
+model = ["sentence-transformers>=2.7"]
+dev = ["pytest>=8.0", "httpx>=0.27"]
+
+[project.scripts]
+repo-embed-embedding = "repo_embed_embedding.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

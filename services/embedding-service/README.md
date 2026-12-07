@@ -2,6 +2,38 @@
 
 Internal FastAPI service hosting the local Voyage-4-nano model (spec §3.5, §8).
 
+## Usage
+
+```bash
+pip install -e 'services/embedding-service[model]'
+repo-embed-embedding --config indexing.yaml
+```
+
+Reads the same versioned config file as the orchestrator, validating only the
+sections this stage needs (`embedding`, `service`). Relevant settings:
+`embedding.model` (default `voyage-4-nano`), `embedding.batch_size` (unset by
+default; a conservative internal cap bounds request batches until configured),
+`embedding.max_concurrent_inference_per_instance`, `embedding.cpu_threads`,
+`embedding.device` (`auto` | `cpu` | GPU device), and `service.host`/`port`.
+
+Endpoints:
+
+- `POST /v1/embed` — `{"texts": [...]}` → `{"vectors", "model", "dimensions"}`.
+  422 for contract violations (empty or oversized batch), 503 for transient
+  inference errors (bounded client retry), 500 for permanent ones.
+- `GET /v1/health` — model identifier, dimension, and effective limits.
+
+## Layout
+
+```
+src/repo_embed_embedding/
+├── cli.py       # entry point; loads the model once, fail fast on init errors
+├── service.py   # FastAPI app factory: /v1/embed + /v1/health
+├── runner.py    # bounded inference executor + batch/vector validation
+├── model.py     # backend interface + sentence-transformers adapter
+└── config.py    # this stage's view of the shared config file
+```
+
 Responsibilities:
 
 - Load the model once per service process — never per queue worker.
