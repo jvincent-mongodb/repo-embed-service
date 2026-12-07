@@ -1,0 +1,19 @@
+{{- /*
+The indexing config (spec §5). Values.config is rendered verbatim, except
+the internal service URLs, which the chart injects from its own Service
+names so the config always matches the deployment topology.
+*/}}
+{{- $serviceOverrides := dict "services" (dict
+    "tree_sitter_url" (printf "http://%s-tree-sitter:%v" (include "repo-embed.fullname" .) .Values.treeSitter.service.port)
+    "embedding_url" (printf "http://%s-embedding:%v" (include "repo-embed.fullname" .) .Values.embedding.service.port)
+) -}}
+{{- $cfg := mergeOverwrite (deepCopy .Values.config) $serviceOverrides -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-config
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+data:
+  indexing.yaml: |
+{{ $cfg | toYaml | indent 4 }}

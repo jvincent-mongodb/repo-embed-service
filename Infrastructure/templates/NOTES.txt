@@ -1,0 +1,24 @@
+repo-embed {{ .Chart.AppVersion }} installed.
+
+Components:
+  - orchestrator   CronJob {{ include "repo-embed.fullname" . }}-orchestrator
+                   (schedule {{ .Values.orchestrator.schedule | quote }}, concurrencyPolicy {{ .Values.orchestrator.concurrencyPolicy }})
+  - chunker        Deployment ({{ int .Values.chunker.replicaCount }} replicas)
+  - embedder       Deployment ({{ int .Values.embedder.replicaCount }} replicas)
+  - tree-sitter    Service http://{{ include "repo-embed.fullname" . }}-tree-sitter:{{ .Values.treeSitter.service.port }}
+  - embedding      Service http://{{ include "repo-embed.fullname" . }}-embedding:{{ .Values.embedding.service.port }}
+{{- if .Values.redis.embedded.enabled }}
+  - redis          embedded dev instance (disable for production; use managed Redis)
+{{- end }}
+
+Before the first run:
+  1. Create the secret '{{ .Values.existingSecret }}' with ATLAS_URI and
+     REDIS_URL{{- if .Values.redis.embedded.enabled }} (e.g.
+     redis://{{ include "repo-embed.fullname" . }}-redis:{{ .Values.redis.embedded.service.port }}/0){{- end }},
+     plus any Git credentials referenced by the indexing config.
+  2. Check the rendered config:
+       kubectl get configmap {{ include "repo-embed.fullname" . }}-config -o yaml
+  3. Trigger a run without waiting for the schedule:
+       kubectl create job --from=cronjob/{{ include "repo-embed.fullname" . }}-orchestrator manual-run-1
+     or set orchestrator.runNow=true on install/upgrade (hook Job).
+  4. Watch run state in the Atlas '{{ .Values.config.atlas.state_collection | default "indexing_state" }}' collection.

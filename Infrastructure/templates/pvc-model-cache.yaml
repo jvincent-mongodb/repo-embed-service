@@ -1,0 +1,19 @@
+{{- if .Values.embedding.modelCache.enabled -}}
+# Model cache so the embedding model download survives pod restarts
+# (spec §4 allows ephemeral or mounted caches; disable for emptyDir).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-model-cache
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: embedding
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- if .Values.embedding.modelCache.storageClassName }}
+  storageClassName: {{ .Values.embedding.modelCache.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.embedding.modelCache.size }}
+{{- end }}

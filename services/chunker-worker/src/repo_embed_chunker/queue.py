@@ -17,7 +17,14 @@ class RedisListQueue:
         self._r = client if client is not None else redis.Redis.from_url(url)
 
     def pop_blocking(self, queue: str, *, timeout: int) -> dict | None:
-        item = self._r.brpop([queue], timeout=timeout)
+        try:
+            item = self._r.brpop([queue], timeout=timeout)
+        except redis.exceptions.TimeoutError:
+            # redis-py >= 6 races the client-side socket read against the
+            # server-side BRPOP timeout and raises TimeoutError when the wait
+            # expires empty; older versions return None. Both mean "no item
+            # arrived within the timeout".
+            return None
         if item is None:
             return None
         _, payload = item

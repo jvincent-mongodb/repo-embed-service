@@ -1,0 +1,4 @@
+# NOTE: do not use negation patterns (!...) here — they make helm's chart
+# loader ignore every file, including Chart.yaml.
+.git
+*.md

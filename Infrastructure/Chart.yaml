@@ -1,0 +1,18 @@
+apiVersion: v2
+name: repo-embed
+description: |
+  Repository chunking and embedding service: scheduled Git indexing into
+  MongoDB Atlas with Tree-sitter parsing and local Voyage-4-nano embeddings.
+  Deploys the orchestrator as a direct CronJob (MVP deployment, spec §4),
+  the chunker/embedding worker pools as Deployments, and the internal
+  Tree-sitter and embedding FastAPI services behind ClusterIP Services.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - embeddings
+  - tree-sitter
+  - mongodb-atlas
+  - vector-search
+maintainers:
+  - name: jvincent-mongodb

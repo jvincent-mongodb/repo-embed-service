@@ -1,0 +1,41 @@
+# Chunker worker pool (spec §3.4). No probes: the worker exposes no HTTP
+# port; liveness is the Redis/Atlas connectivity exercised by its loop.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-chunker
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: chunker
+spec:
+  replicas: {{ int .Values.chunker.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "repo-embed.selectorLabels" (dict "top" . "component" "chunker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "repo-embed.labels" . | nindent 8 }}
+        app.kubernetes.io/component: chunker
+      annotations:
+        checksum/config: {{ .Values.config | toYaml | sha256sum }}
+    spec:
+      securityContext:
+        {{- include "repo-embed.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: chunker
+          image: {{ include "repo-embed.image" (dict "top" . "image" .Values.chunker.image) }}
+          imagePullPolicy: {{ .Values.chunker.image.pullPolicy }}
+          securityContext:
+            {{- include "repo-embed.containerSecurityContext" . | nindent 12 }}
+          {{- include "repo-embed.envFrom" . | nindent 10 }}
+          volumeMounts:
+            {{- include "repo-embed.configVolumeMount" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.chunker.resources | nindent 12 }}
+      volumes:
+        {{- include "repo-embed.configVolume" . | nindent 8 }}

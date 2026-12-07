@@ -1,0 +1,69 @@
+{{- if .Values.redis.embedded.enabled -}}
+# Embedded Redis (dev/MVP grade: single replica, no auth, no persistence).
+# For production, disable this and point REDIS_URL at a managed Redis with
+# TLS (spec §4, §10).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-redis
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # single writer; queue state is disposable (run-level retry)
+  selector:
+    matchLabels:
+      {{- include "repo-embed.selectorLabels" (dict "top" . "component" "redis") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "repo-embed.labels" . | nindent 8 }}
+        app.kubernetes.io/component: redis
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999 # redis image's redis user
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: "{{ .Values.redis.embedded.image.repository }}:{{ .Values.redis.embedded.image.tag }}"
+          imagePullPolicy: {{ .Values.redis.embedded.image.pullPolicy }}
+          securityContext:
+            {{- include "repo-embed.containerSecurityContext" . | nindent 12 }}
+          args: ["--appendonly", "no", "--save", ""]
+          ports:
+            - name: redis
+              containerPort: {{ int .Values.redis.embedded.service.port }}
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.redis.embedded.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-redis
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "repo-embed.selectorLabels" (dict "top" . "component" "redis") | nindent 4 }}
+  ports:
+    - name: redis
+      port: {{ int .Values.redis.embedded.service.port }}
+      targetPort: redis
+{{- end }}

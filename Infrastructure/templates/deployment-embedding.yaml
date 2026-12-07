@@ -1,0 +1,87 @@
+# Embedding service hosting the local model (spec §3.5, §8) — internal
+# FastAPI behind a ClusterIP Service; services.embedding_url points here.
+# The model loads before the server accepts traffic (fail fast), so a
+# startup probe gives it a generous budget before liveness applies.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-embedding
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: embedding
+spec:
+  replicas: {{ int .Values.embedding.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "repo-embed.selectorLabels" (dict "top" . "component" "embedding") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "repo-embed.labels" . | nindent 8 }}
+        app.kubernetes.io/component: embedding
+      annotations:
+        checksum/config: {{ .Values.config | toYaml | sha256sum }}
+    spec:
+      securityContext:
+        {{- include "repo-embed.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: embedding
+          image: {{ include "repo-embed.image" (dict "top" . "image" .Values.embedding.image) }}
+          imagePullPolicy: {{ .Values.embedding.image.pullPolicy }}
+          securityContext:
+            {{- include "repo-embed.containerSecurityContext" . | nindent 12 }}
+          {{- include "repo-embed.envFrom" . | nindent 10 }}
+          ports:
+            - name: http
+              containerPort: {{ int .Values.embedding.service.port }}
+          startupProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60 # up to 10 minutes for first model load
+          readinessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 20
+          volumeMounts:
+            {{- include "repo-embed.configVolumeMount" . | nindent 12 }}
+            - name: model-cache
+              mountPath: /models
+          resources:
+            {{- toYaml .Values.embedding.resources | nindent 12 }}
+      volumes:
+        {{- include "repo-embed.configVolume" . | nindent 8 }}
+        - name: model-cache
+          {{- if .Values.embedding.modelCache.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "repo-embed.fullname" . }}-model-cache
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-embedding
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: embedding
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "repo-embed.selectorLabels" (dict "top" . "component" "embedding") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ int .Values.embedding.service.port }}
+      targetPort: http

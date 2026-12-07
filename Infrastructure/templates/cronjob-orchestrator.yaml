@@ -1,0 +1,35 @@
+{{- /*
+Run orchestrator as a direct CronJob (MVP deployment, spec §4). Daily
+schedule; concurrencyPolicy: Forbid plus the orchestrator's Atlas lease
+prevent overlapping runs for the same branch (spec §9.2, §11.12).
+backoffLimit is the Kubernetes retry count after the initial attempt and
+must stay <= 3 (spec §5, §10).
+*/}}
+{{- if gt (int .Values.orchestrator.backoffLimit) 3 -}}
+{{- fail "orchestrator.backoffLimit must be <= 3: the retry policy caps retries at three after the initial attempt (spec §5, §10)" -}}
+{{- end -}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-orchestrator
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+spec:
+  schedule: {{ .Values.orchestrator.schedule | quote }}
+  concurrencyPolicy: {{ .Values.orchestrator.concurrencyPolicy }}
+  successfulJobsHistoryLimit: {{ .Values.orchestrator.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.orchestrator.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ int .Values.orchestrator.backoffLimit }}
+      activeDeadlineSeconds: {{ int .Values.orchestrator.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "repo-embed.labels" . | nindent 12 }}
+            app.kubernetes.io/component: orchestrator
+          annotations:
+            checksum/config: {{ .Values.config | toYaml | sha256sum }}
+        spec:
+          {{- include "repo-embed.orchestratorPodSpec" . | nindent 10 }}

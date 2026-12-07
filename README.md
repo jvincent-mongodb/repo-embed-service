@@ -39,6 +39,40 @@ while supporting separation into independent services and worker pools later.
 - **MongoDB Atlas** — chunk collection, run-state collection, and Atlas Vector Search
   index; index definitions are version-controlled and validated at startup.
 
+## Container images
+
+Each service directory carries its own `Dockerfile` (build context: the service
+directory). Images run as a non-root user (uid 10001), take the indexing config as a
+read-only mount at `/config/indexing.yaml`, and receive secrets (`ATLAS_URI`,
+`REDIS_URL`, Git credentials) via the environment — referenced from the config as
+`env:VAR_NAME` entries, never baked in.
+
+```bash
+docker build -t repo-embed-orchestrator services/orchestrator
+docker build -t repo-embed-chunker      services/chunker-worker
+docker build -t repo-embed-embedder     services/embedding-worker
+docker build -t repo-embed-treesitter   services/tree-sitter-service
+docker build -t repo-embed-embedding    services/embedding-service
+
+docker run --rm -e ATLAS_URI -e REDIS_URL \
+  -v "$PWD/indexing.yaml:/config/indexing.yaml:ro" repo-embed-chunker
+```
+
+Notes:
+
+- The embedding service installs the CPU-only torch build (CPU is the supported
+  baseline, spec §4); for GPU nodes, rebuild with the matching CUDA torch index.
+  Mount a volume at `/models` so the model download survives restarts.
+- The two FastAPI services expose `/v1/health` and have a `HEALTHCHECK` against the
+  default port 8000; adjust if `service.port` is overridden in config.
+- Base images are pinned by minor tag; pin digests and lock dependency versions for
+  production builds (spec §10). Scan images per platform policy.
+
+## Kubernetes deployment
+
+The Helm chart lives in `Infrastructure/` — see [Infrastructure/README.md](Infrastructure/README.md)
+for install, config-update workflow, and how to trigger a run manually.
+
 ## Key invariants
 
 - Indexing state is tracked per `(repository_id, branch)`; cursors advance only after

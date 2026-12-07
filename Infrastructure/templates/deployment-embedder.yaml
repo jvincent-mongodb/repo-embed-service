@@ -1,0 +1,42 @@
+# Embedding worker pool (spec §3.5, §8). replicaCount bounds worker-side
+# request concurrency (one in-flight event per worker); tune with the
+# embedding service's configured inference capacity.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-embedder
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: embedder
+spec:
+  replicas: {{ int .Values.embedder.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "repo-embed.selectorLabels" (dict "top" . "component" "embedder") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "repo-embed.labels" . | nindent 8 }}
+        app.kubernetes.io/component: embedder
+      annotations:
+        checksum/config: {{ .Values.config | toYaml | sha256sum }}
+    spec:
+      securityContext:
+        {{- include "repo-embed.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: embedder
+          image: {{ include "repo-embed.image" (dict "top" . "image" .Values.embedder.image) }}
+          imagePullPolicy: {{ .Values.embedder.image.pullPolicy }}
+          securityContext:
+            {{- include "repo-embed.containerSecurityContext" . | nindent 12 }}
+          {{- include "repo-embed.envFrom" . | nindent 10 }}
+          volumeMounts:
+            {{- include "repo-embed.configVolumeMount" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.embedder.resources | nindent 12 }}
+      volumes:
+        {{- include "repo-embed.configVolume" . | nindent 8 }}

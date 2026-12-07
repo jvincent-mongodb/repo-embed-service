@@ -1,0 +1,159 @@
+# Default values for the repo-embed chart.
+
+# Existing Secret holding runtime credentials (spec §10: injected at runtime,
+# never in config or images). Required keys: ATLAS_URI, REDIS_URL; add Git
+# credentials as referenced by config.repository_url / env: entries.
+existingSecret: repo-embed-secrets
+
+imagePullSecrets: []
+
+# ---------------------------------------------------------------------------
+# Indexing configuration — rendered verbatim into the mounted indexing.yaml
+# (spec §5). services.tree_sitter_url / services.embedding_url are injected
+# by the chart from its own Service names; do not set them here.
+# ---------------------------------------------------------------------------
+config:
+  repository_url: "https://git.example.com/org/repo.git"
+  repository_id: "example-repo"
+  inventory:
+    include_paths: ["src"]
+    branches:
+      main: {}
+  # include_extensions, max_file_bytes, chunking, embedding.* — unset means
+  # the services' documented defaults apply (spec §5).
+  atlas:
+    uri: "env:ATLAS_URI"
+    database: repo_embed
+    chunk_collection: chunks
+    state_collection: indexing_state
+  pipeline:
+    artifact_collection: artifacts
+  redis:
+    url: "env:REDIS_URL"
+  retry:
+    max_retries_per_job: 3 # capped at 3 after the initial attempt (spec §5, §10)
+
+# ---------------------------------------------------------------------------
+# Orchestrator — direct CronJob (MVP deployment, spec §4). Daily by default.
+# ---------------------------------------------------------------------------
+orchestrator:
+  image:
+    repository: repo-embed-orchestrator
+    tag: "" # defaults to the chart appVersion
+    pullPolicy: IfNotPresent
+  schedule: "0 2 * * *" # daily (spec §5, §10)
+  concurrencyPolicy: Forbid # overlap protection; the Atlas lease is the second layer
+  runNow: false # true: run once immediately on install/upgrade (hook Job)
+  backoffLimit: 3 # retries after the initial attempt; must stay <= 3 (spec §10)
+  activeDeadlineSeconds: 21600 # 6h per run attempt
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 7
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+# ---------------------------------------------------------------------------
+# Chunker worker pool (spec §3.4). Pool size bounds parse-request concurrency.
+# ---------------------------------------------------------------------------
+chunker:
+  replicaCount: 2
+  image:
+    repository: repo-embed-chunker
+    tag: ""
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+# ---------------------------------------------------------------------------
+# Embedding worker pool (spec §3.5). Each worker keeps one event in flight, so
+# replicaCount == embedding.worker_replicas bounds worker-side request
+# concurrency; tune to the embedding service's measured capacity (spec §8).
+# ---------------------------------------------------------------------------
+embedder:
+  replicaCount: 2
+  image:
+    repository: repo-embed-embedder
+    tag: ""
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# ---------------------------------------------------------------------------
+# Tree-sitter parsing service (spec §3.3). Internal only — ClusterIP.
+# ---------------------------------------------------------------------------
+treeSitter:
+  replicaCount: 1
+  image:
+    repository: repo-embed-treesitter
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    port: 8000
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+# ---------------------------------------------------------------------------
+# Embedding service hosting the local model (spec §3.5, §8). One replica to
+# start: the model loads once per instance and service-side inference
+# concurrency is bounded by config; CPU is the supported baseline.
+# ---------------------------------------------------------------------------
+embedding:
+  replicaCount: 1
+  image:
+    repository: repo-embed-embedding
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    port: 8000
+  modelCache:
+    enabled: true
+    size: 20Gi
+    storageClassName: "" # cluster default
+  resources:
+    requests:
+      cpu: "1"
+      memory: 4Gi
+    limits:
+      cpu: "2"
+      memory: 8Gi
+
+# ---------------------------------------------------------------------------
+# Redis. The embedded instance is dev/MVP-grade (single replica, no auth,
+# no persistence) — point config.redis.url at a managed Redis for production
+# and disable this. Either way the URL arrives via REDIS_URL in the Secret.
+# ---------------------------------------------------------------------------
+redis:
+  embedded:
+    enabled: true
+    image:
+      repository: redis
+      tag: "7-alpine"
+      pullPolicy: IfNotPresent
+    service:
+      port: 6379
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 128Mi

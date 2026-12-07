@@ -1,0 +1,33 @@
+{{- /*
+Manual run trigger (spec §4). When orchestrator.runNow is true, a hook Job
+runs the orchestrator once on install/upgrade — "you gotta start somewheres"
+without waiting for the daily schedule. before-hook-creation swaps in a fresh
+Job on each upgrade, so re-setting the value re-triggers a run. Overlap with
+a scheduled run is safe: the orchestrator's Atlas lease serializes branch
+advancement (spec §9.2). For a one-off run outside helm state entirely, use:
+  kubectl create job --from=cronjob/<release>-repo-embed-orchestrator <name>
+*/}}
+{{- if .Values.orchestrator.runNow -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-run-now
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: {{ int .Values.orchestrator.backoffLimit }}
+  activeDeadlineSeconds: {{ int .Values.orchestrator.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "repo-embed.labels" . | nindent 8 }}
+        app.kubernetes.io/component: orchestrator
+      annotations:
+        checksum/config: {{ .Values.config | toYaml | sha256sum }}
+    spec:
+      {{- include "repo-embed.orchestratorPodSpec" . | nindent 6 }}
+{{- end }}
