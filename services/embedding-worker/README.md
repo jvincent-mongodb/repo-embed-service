@@ -3,6 +3,45 @@
 Workers consuming `new_chunk` events and owning Atlas persistence for chunk records
 (spec §3.5, §7.3, §8, §9).
 
+## Usage
+
+```bash
+pip install -e services/embedding-worker
+ATLAS_URI=mongodb+srv://... REDIS_URL=redis://... \
+  repo-embed-embedder --config indexing.yaml
+```
+
+Reads the same versioned config file as the orchestrator, validating only the
+sections this stage needs (`redis`, `atlas`, `pipeline`, `embedding`,
+`services`, `worker`, `retry`). `services.embedding_url` and
+`atlas.chunk_collection` are required. Deploy `embedding.worker_replicas`
+replicas for the pool; each process runs binding single-event cycles
+(`max_inflight_per_worker = 1`), so pool size bounds worker-side request
+concurrency.
+
+## Layout
+
+```
+src/repo_embed_embedder/
+├── cli.py           # entry point, signal-driven clean shutdown
+├── worker.py        # binding consume → embed → write → report → delete cycle
+├── embed_client.py  # versioned HTTP client for the embedding service (/v1/embed)
+├── writer.py        # idempotent Atlas upserts, bounded bulk writes
+├── models.py        # chunk record construction, deterministic _id
+├── reconciler.py    # orphan chunk-artifact GC (never deletes referenced IDs)
+├── queue.py         # BRPOP/LPUSH Redis list access
+├── artifacts.py     # Mongo artifact store: get/delete + orphan scan
+├── state.py         # record_file_outcome reporter (success and failure)
+├── config.py        # this stage's view of the shared config file
+└── retries.py       # in-place bounded retry (no broker redelivery with lists)
+```
+
+Chunk records use a deterministic `_id` over
+`repository_id | branch | source_path | source_commit | chunk_index`, written
+with `ReplaceOne(..., upsert=True)`, so redelivery or a retried run never
+duplicates a file's chunks (spec §6.3). When `embedding.batch_size` is unset,
+requests are split at the same conservative internal cap the service applies.
+
 Responsibilities:
 
 - Consume one `new_chunk` event at a time by default (`max_inflight_per_worker = 1`)
