@@ -63,14 +63,21 @@ def main(argv: list[str] | None = None) -> int:
     from .artifacts import MongoArtifactStore
     from .parser_client import TreeSitterClient
     from .queue import RedisListQueue
+    from .routing import ParserRouter
     from .state import MongoStateReporter
+
+    parser_client = TreeSitterClient(config.services.tree_sitter_url)
+    if config.services.text_parser_url:
+        parser_client = ParserRouter(
+            parser_client, TreeSitterClient(config.services.text_parser_url)
+        )
 
     db = pymongo.MongoClient(_resolve_secret(config.atlas.uri))[config.atlas.database]
     worker = ChunkerWorker(
         config=config,
         queue=RedisListQueue(_resolve_secret(config.redis.url)),
         store=MongoArtifactStore(db[config.pipeline.artifact_collection]),
-        parser=TreeSitterClient(config.services.tree_sitter_url),
+        parser=parser_client,
         state=MongoStateReporter(db[config.atlas.state_collection]),
     )
 

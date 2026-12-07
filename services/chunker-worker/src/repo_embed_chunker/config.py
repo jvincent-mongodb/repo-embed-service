@@ -57,6 +57,10 @@ class ServicesSection(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     tree_sitter_url: str | None = None
+    # Optional: when set, prose documents (.md/.mdx/.rst/.txt, see
+    # routing.DEFAULT_PROSE_EXTENSIONS) are parsed by the text parser
+    # service instead of Tree-sitter.
+    text_parser_url: str | None = None
 
 
 class WorkerSection(BaseModel):

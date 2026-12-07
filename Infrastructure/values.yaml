@@ -112,6 +112,30 @@ treeSitter:
       memory: 512Mi
 
 # ---------------------------------------------------------------------------
+# Text parsing service for prose documents (.md/.markdown/.mdx/.rst/.txt) —
+# the docs-repo sibling of the Tree-sitter service. When enabled, the chart
+# injects services.text_parser_url so the chunker routes prose files here.
+# Remember to add prose extensions to config.include_extensions — the default
+# list contains none.
+# ---------------------------------------------------------------------------
+textParser:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: repo-embed-textparse
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    port: 8000
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+# ---------------------------------------------------------------------------
 # Embedding service hosting the local model (spec §3.5, §8). One replica to
 # start: the model loads once per instance and service-side inference
 # concurrency is bounded by config; CPU is the supported baseline.

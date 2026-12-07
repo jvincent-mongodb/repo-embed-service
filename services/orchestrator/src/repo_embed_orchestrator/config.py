@@ -165,6 +165,9 @@ class ServicesConfig(BaseModel):
 
     tree_sitter_url: str | None = None
     embedding_url: str | None = None
+    # Used by the chunker worker to route prose documents (.md/.rst/.txt/…)
+    # to the text parser service; the orchestrator itself never calls it.
+    text_parser_url: str | None = None
 
 
 class Config(BaseModel):

@@ -9,9 +9,9 @@ embedding FastAPI services behind ClusterIP Services.
 CronJob (daily)            Deployments (long-lived)          Services (internal)
 ┌──────────────────┐       ┌───────────────────────┐         ┌──────────────────┐
 │   orchestrator   │──▶    │ chunker × N           │──────▶  │ tree-sitter:8000 │
-│  (per-run Job)   │       │ embedder × N          │──────▶  │ embedding:8000   │
-└──────────────────┘       └───────────────────────┘         └──────────────────┘
-        │                            │
+│  (per-run Job)   │       │ embedder × N          │──────▶  │ text-parser:8000 │
+└──────────────────┘       └───────────────────────┘         │ embedding:8000   │
+        │                            │                       └──────────────────┘
         ▼                            ▼
    MongoDB Atlas ◀────────── Redis queues + artifact store
 ```
@@ -127,9 +127,14 @@ Ground rules that bite people:
   makes those paths eligible, but unchanged files under them aren't in the
   Git diff, so they aren't indexed until they change or the branch is
   reindexed from scratch.
-- **Don't set `services.tree_sitter_url` / `services.embedding_url`** — the
-  chart injects both from its own Service names; anything you set is
-  overwritten.
+- **Don't set `services.tree_sitter_url` / `services.embedding_url` /
+  `services.text_parser_url`** — the chart injects them from its own Service
+  names; anything you set is overwritten.
+- **Indexing a docs repo?** The default `include_extensions` list contains no
+  prose extensions. Add them explicitly, e.g.
+  `config.include_extensions: [".py", ".md", ".rst", ".txt", ".mdx"]` — prose
+  files are routed to the text parser service (heading-hierarchy chunking),
+  code files to Tree-sitter.
 
 ## Updating the indexing config
 
@@ -218,6 +223,7 @@ already current exits successfully as a no-op.
 | `chunker.replicaCount` | `2` | Chunker pool size; bounds parse-request concurrency |
 | `embedder.replicaCount` | `2` | Embedding pool size — one in-flight event per worker, so this *is* `embedding.worker_replicas` (spec §8) |
 | `embedding.modelCache.enabled` | `true` | PVC for the model download; `false` → `emptyDir` |
+| `textParser.enabled` | `true` | Deploy the prose parsing service and route `.md`/`.mdx`/`.rst`/`.txt` to it |
 | `redis.embedded.enabled` | `true` | Dev-grade in-cluster Redis; disable for production |
 
 ## Uninstalling

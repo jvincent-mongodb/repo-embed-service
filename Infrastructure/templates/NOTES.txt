@@ -7,6 +7,10 @@ Components:
   - embedder       Deployment ({{ int .Values.embedder.replicaCount }} replicas)
   - tree-sitter    Service http://{{ include "repo-embed.fullname" . }}-tree-sitter:{{ .Values.treeSitter.service.port }}
   - embedding      Service http://{{ include "repo-embed.fullname" . }}-embedding:{{ .Values.embedding.service.port }}
+{{- if .Values.textParser.enabled }}
+  - text-parser    Service http://{{ include "repo-embed.fullname" . }}-text-parser:{{ .Values.textParser.service.port }}
+                   (prose files: add .md/.rst/.txt/.mdx to config.include_extensions)
+{{- end }}
 {{- if .Values.redis.embedded.enabled }}
   - redis          embedded dev instance (disable for production; use managed Redis)
 {{- end }}
