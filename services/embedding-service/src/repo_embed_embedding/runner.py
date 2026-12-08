@@ -57,6 +57,10 @@ class InferenceRunner:
         return self._backend.dimensions
 
     @property
+    def prompt_name(self) -> str | None:
+        return getattr(self._backend, "prompt_name", None)
+
+    @property
     def max_batch(self) -> int:
         return self._max_batch
 

@@ -96,6 +96,7 @@ Caller controls indentation via nindent.
 restartPolicy: Never
 securityContext:
   {{- include "repo-embed.podSecurityContext" . | nindent 2 }}
+  fsGroup: 10001 # the work-dir PVC must be writable by the run user
 {{- with .Values.imagePullSecrets }}
 imagePullSecrets:
   {{- toYaml . | nindent 2 }}
@@ -107,10 +108,20 @@ containers:
     securityContext:
       {{- include "repo-embed.containerSecurityContext" . | nindent 6 }}
     {{- include "repo-embed.envFrom" . | nindent 4 }}
+    args: ["--config", "/config/indexing.yaml", "--work-dir", "/work"]
     volumeMounts:
       {{- include "repo-embed.configVolumeMount" . | nindent 6 }}
+      - name: work
+        mountPath: /work
     resources:
       {{- toYaml .Values.orchestrator.resources | nindent 6 }}
 volumes:
   {{- include "repo-embed.configVolume" . | nindent 2 }}
+  - name: work
+    {{- if .Values.orchestrator.workDir.persist }}
+    persistentVolumeClaim:
+      claimName: {{ include "repo-embed.fullname" . }}-orchestrator-work
+    {{- else }}
+    emptyDir: {}
+    {{- end }}
 {{- end }}

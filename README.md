@@ -72,7 +72,22 @@ Notes:
 ## Kubernetes deployment
 
 The Helm chart lives in `Infrastructure/` — see [Infrastructure/README.md](Infrastructure/README.md)
-for install, config-update workflow, and how to trigger a run manually.
+for install, secrets, and the full operations guide.
+
+Day-to-day operation needs just two files at the repo root:
+
+- **[inventory.yaml](inventory.yaml)** — the human-maintained inventory: which
+  repository, branches, and paths get indexed (plus file extensions).
+  Credentials are never here — `repository_url` stays an `env:` reference.
+- **[scripts/repo-embed](scripts/repo-embed)** — the operator helper for anyone
+  with cluster access (secrets must already exist in the namespace):
+  - `scripts/repo-embed apply` — splices `inventory.yaml` into the chart's
+    `values.yaml` (marker-delimited), validates the render, and upgrades the
+    release. `EXTRA_VALUES=/path/to/overlay.yaml` layers environment-specific
+    sizing on top.
+  - `scripts/repo-embed run [name] [--wait]` — kicks off an ad-hoc indexing
+    run without waiting for the daily schedule.
+  - `scripts/repo-embed status` — pipeline pods, recent runs, last outcome.
 
 ## Key invariants
 

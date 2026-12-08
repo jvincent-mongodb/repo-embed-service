@@ -13,14 +13,45 @@ imagePullSecrets: []
 # by the chart from its own Service names; do not set them here.
 # ---------------------------------------------------------------------------
 config:
-  repository_url: "https://git.example.com/org/repo.git"
-  repository_id: "example-repo"
+  # --- BEGIN MANAGED INVENTORY — rewritten by `scripts/repo-embed apply`; edit inventory.yaml at the repo root instead ---
+  # auto-generated from inventory.yaml — do not edit by hand
+  # =============================================================================
+  # repo-embed inventory — THE file to edit when what-gets-indexed changes.
+  #
+  # Apply it with:  scripts/repo-embed apply
+  #
+  # The content below lands verbatim under the chart's `config:` section, so
+  # keys follow the indexing-config schema (spec §5). Notes:
+  #   - repository_url stays an env: reference — credentials live in the
+  #     cluster Secret, never here (spec §10).
+  #   - A branch entry's include_paths/exclude_paths REPLACE the shared lists;
+  #     omit them to inherit.
+  #   - Narrowing coverage purges those chunks on the next run (spec §6.1);
+  #     widening is not retroactive for unchanged files.
+  #   - Removing a file extension stops indexing those files but does not purge
+  #     already-indexed ones; remove paths to purge.
+  # =============================================================================
+
+  repository_url: "env:GIT_CLONE_URL"
+  repository_id: "docs-mongodb-internal"
+
+  include_extensions: [".txt", ".rst", ".md", ".mdx", ".py", ".js", ".ts", ".go", ".java"]
+
   inventory:
-    include_paths: ["src"]
+    include_paths: ["content/voyageai"]
     branches:
-      main: {}
-  # include_extensions, max_file_bytes, chunking, embedding.* — unset means
-  # the services' documented defaults apply (spec §5).
+      repo-embed: {}
+      # Add more branches or per-branch overrides here, e.g.:
+      # main:
+      #   include_paths: ["content/voyageai", "content/atlas"]
+      #   exclude_paths: ["content/atlas/source/images"]
+  # --- END MANAGED INVENTORY ---
+  embedding:
+    model: MongoDB/voyage-4-nano # public on Hugging Face, loaded locally (1024-dim, cosine)
+    prompt_name: "document" # asymmetric retrieval: index with document, query with query
+    # batch_size, max_concurrent_inference_per_instance, cpu_threads — unset
+    # means the documented defaults (spec §5)
+  # max_file_bytes, chunking.* — unset means the documented defaults (spec §5)
   atlas:
     uri: "env:ATLAS_URI"
     database: repo_embed
@@ -46,6 +77,13 @@ orchestrator:
   runNow: false # true: run once immediately on install/upgrade (hook Job)
   backoffLimit: 3 # retries after the initial attempt; must stay <= 3 (spec §10)
   activeDeadlineSeconds: 21600 # 6h per run attempt
+  # The run's local Git mirror (spec §4: checkout may be ephemeral or a
+  # mounted cache). Ephemeral by default; PERSIST for large repos — without
+  # it every run is a full bare clone (docs-mongodb-internal is ~1 GB).
+  workDir:
+    persist: false
+    size: 10Gi
+    storageClassName: "" # cluster default
   successfulJobsHistoryLimit: 7
   failedJobsHistoryLimit: 7
   resources:

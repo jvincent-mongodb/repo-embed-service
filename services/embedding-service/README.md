@@ -47,4 +47,13 @@ Responsibilities:
 - Fail fast on model initialization errors; classify transient inference errors for
   bounded retry.
 - Surface the model identifier and embedding dimension so records and the Atlas vector
-  index stay consistent (no silently mixed incompatible vectors).
+  index stay consistent (no silently mixed incompatible vectors). The reported
+  dimension is self-calibrated from a real embedding at load time — some models
+  report a dimension that disagrees with their actual output (voyage-4-nano
+  reports 2048 via the runtime but emits 1024-length vectors; 1024 is what the
+  index and records must use).
+- Apply the configured `embedding.prompt_name` when encoding (asymmetric
+  retrieval models such as voyage-4-nano: index with the `document` prompt;
+  consumers should embed queries with the model's `query` prompt). CPU
+  inference forces float32 (the model's default bfloat16 is significantly
+  slower on CPU).

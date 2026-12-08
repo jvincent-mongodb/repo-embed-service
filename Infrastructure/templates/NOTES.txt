@@ -18,8 +18,9 @@ Components:
 Before the first run:
   1. Create the secret '{{ .Values.existingSecret }}' with ATLAS_URI and
      REDIS_URL{{- if .Values.redis.embedded.enabled }} (e.g.
-     redis://{{ include "repo-embed.fullname" . }}-redis:{{ .Values.redis.embedded.service.port }}/0){{- end }},
-     plus any Git credentials referenced by the indexing config.
+     redis://{{ include "repo-embed.fullname" . }}-redis:{{ .Values.redis.embedded.service.port }}/0){{- end }}.
+     For private repositories, add GIT_CLONE_URL (the credential-bearing
+     clone URL) and set config.repository_url to "env:GIT_CLONE_URL".
   2. Check the rendered config:
        kubectl get configmap {{ include "repo-embed.fullname" . }}-config -o yaml
   3. Trigger a run without waiting for the schedule:

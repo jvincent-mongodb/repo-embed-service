@@ -23,6 +23,9 @@ Endpoints:
   outcomes are always 200: `ok`, `unsupported` (extension outside the
   registry), or `failed`. `language` is `markdown` | `rst` | `text`;
   `grammar_version` is always null (prose formats are unversioned).
+  `.txt` is parsed as RST first (Snooty convention — docs systems keep
+  reStructuredText in `.txt` files); structureless text falls back to flat
+  paragraph blocks.
 - `GET /v1/health` — supported extensions, formats, parser version, limits.
 
 ## Layout

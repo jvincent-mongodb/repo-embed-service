@@ -151,7 +151,10 @@ class ChunkingConfig(BaseModel):
 class EmbeddingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    model: str = "voyage-4-nano"
+    model: str = "MongoDB/voyage-4-nano"  # public Hugging Face model id
+    # Applied by the embedding service when encoding chunks (asymmetric
+    # retrieval models); the orchestrator never calls the service itself.
+    prompt_name: str | None = None
     batch_size: int | None = None
     worker_replicas: int = 1
     max_inflight_per_worker: int = 1
@@ -225,12 +228,21 @@ def load_config(path: str | Path) -> Config:
 
 def redacted_dump(config: Config) -> dict:
     """Effective configuration for startup logging, with secrets redacted.
-    ``env:VAR`` references are safe to log (they name, not contain, secrets)."""
+    ``env:VAR`` references are safe to log (they name, not contain, secrets).
+    A literal clone URL gets its userinfo stripped (spec §10: never log
+    credential-bearing clone URLs)."""
+    from .git import redact_url
+
     data = config.model_dump(mode="json")
     data["atlas"]["uri"] = (
         config.atlas.uri if config.atlas.uri.startswith("env:") else "***"
     )
     data["redis"]["url"] = (
         config.redis.url if config.redis.url.startswith("env:") else "***"
+    )
+    data["repository_url"] = (
+        config.repository_url
+        if config.repository_url.startswith("env:")
+        else redact_url(config.repository_url)
     )
     return data

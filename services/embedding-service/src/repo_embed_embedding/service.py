@@ -45,6 +45,7 @@ class HealthResponse(BaseModel):
     status: str
     model: str
     dimensions: int
+    prompt_name: str | None
     max_batch: int
     max_concurrent_inference: int
 
@@ -77,6 +78,7 @@ def create_app(runner: InferenceRunner) -> FastAPI:
             status="ok",
             model=runner.model_id,
             dimensions=runner.dimensions,
+            prompt_name=getattr(runner, "prompt_name", None),
             max_batch=runner.max_batch,
             max_concurrent_inference=runner.max_concurrent,
         )

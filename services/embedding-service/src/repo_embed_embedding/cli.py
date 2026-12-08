@@ -58,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         config.embedding.model,
         device=config.embedding.device,
         cpu_threads=config.embedding.cpu_threads,
+        prompt_name=config.embedding.prompt_name,
     )
     try:
         backend.load()
@@ -70,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
             "model": backend.model_id,
             "dimensions": backend.dimensions,
             "device": config.embedding.device,
+            "prompt_name": backend.prompt_name,
         },
     )
 

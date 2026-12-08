@@ -63,7 +63,9 @@ def build_orchestrator(config: Config, *, work_dir: Path) -> Orchestrator:
         chunks=chunks,
         artifacts=artifacts,
         events=events,
-        git_factory=lambda: GitAdapter(config.repository_url, mirror),
+        # env: reference resolves here, so a credential-bearing clone URL can
+        # live in the mounted secret instead of the config file (spec §10).
+        git_factory=lambda: GitAdapter(_resolve_secret(config.repository_url), mirror),
     )
 
 

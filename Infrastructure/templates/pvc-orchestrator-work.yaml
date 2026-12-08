@@ -1,0 +1,19 @@
+{{- if .Values.orchestrator.workDir.persist -}}
+# Persistent Git mirror so runs fetch incrementally instead of cloning the
+# whole repository every time (spec §4: mounted caches allowed).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "repo-embed.fullname" . }}-orchestrator-work
+  labels:
+    {{- include "repo-embed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- if .Values.orchestrator.workDir.storageClassName }}
+  storageClassName: {{ .Values.orchestrator.workDir.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.orchestrator.workDir.size }}
+{{- end }}

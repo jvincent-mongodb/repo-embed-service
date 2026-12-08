@@ -1,0 +1,30 @@
+# =============================================================================
+# repo-embed inventory — THE file to edit when what-gets-indexed changes.
+#
+# Apply it with:  scripts/repo-embed apply
+#
+# The content below lands verbatim under the chart's `config:` section, so
+# keys follow the indexing-config schema (spec §5). Notes:
+#   - repository_url stays an env: reference — credentials live in the
+#     cluster Secret, never here (spec §10).
+#   - A branch entry's include_paths/exclude_paths REPLACE the shared lists;
+#     omit them to inherit.
+#   - Narrowing coverage purges those chunks on the next run (spec §6.1);
+#     widening is not retroactive for unchanged files.
+#   - Removing a file extension stops indexing those files but does not purge
+#     already-indexed ones; remove paths to purge.
+# =============================================================================
+
+repository_url: "env:GIT_CLONE_URL"
+repository_id: "docs-mongodb-internal"
+
+include_extensions: [".txt", ".rst", ".md", ".mdx", ".py", ".js", ".ts", ".go", ".java"]
+
+inventory:
+  include_paths: ["content/voyageai"]
+  branches:
+    repo-embed: {}
+    # Add more branches or per-branch overrides here, e.g.:
+    # main:
+    #   include_paths: ["content/voyageai", "content/atlas"]
+    #   exclude_paths: ["content/atlas/source/images"]

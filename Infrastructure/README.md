@@ -37,6 +37,71 @@ CronJob (daily)            Deployments (long-lived)          Services (internal)
    `redis.embedded.enabled=false` and point `REDIS_URL` at a managed,
    TLS-enabled Redis.
 
+## Private Git repositories
+
+The orchestrator clones with read-only credentials (spec §10). The pattern:
+the credential-bearing clone URL lives **in the Secret, not in config** —
+`config.repository_url` just names the secret key:
+
+```bash
+kubectl -n repo-embed create secret generic repo-embed-secrets \
+  --from-literal=ATLAS_URI='mongodb+srv://...' \
+  --from-literal=REDIS_URL='redis://...' \
+  --from-literal=GIT_CLONE_URL='https://x-access-token:<TOKEN>@github.com/10gen/docs-mongodb-internal.git'
+```
+
+```yaml
+# my-values.yaml
+config:
+  repository_url: "env:GIT_CLONE_URL"   # resolved at run start, redacted in logs
+  repository_id: "docs-mongodb-internal"
+```
+
+Token options, least privilege first (spec §10 prefers short-lived):
+
+- **GitHub App installation token** — the production answer: read-only
+  `Contents` on exactly this repo, short-lived, auditable. Mint it in an
+  init container or via an external-secrets integration and refresh the
+  secret.
+- **Fine-grained PAT** — read-only `Contents` on the single repo. For orgs
+  enforcing SAML SSO (10gen does), the PAT must be **SSO-authorized** for the
+  org or clones fail with 403.
+- **SSH deploy key** — read-only key on the repo; mount it as a secret and
+  point `GIT_SSH_COMMAND` at it via `env`. Works, but key rotation is manual.
+
+Two operational notes:
+
+- **Credential redaction is built in**: `env:` references are logged as-is
+  (they name, not contain, secrets) and literal URLs get userinfo stripped in
+  the startup `config_loaded` log and in all Git error messages.
+- **Large repos**: the run's local Git mirror is ephemeral by default, so
+  every run is a full bare clone — at ~1 GB for `docs-mongodb-internal` you
+  want `orchestrator.workDir.persist: true`, which mounts a PVC at `/work`
+  and makes every run after the first an incremental fetch. Size the PVC at
+  roughly 2× the repo's packed size.
+
+## Atlas setup
+
+Vector Search indexes aren't creatable via pymongo, so this one step is
+deploy-time tooling (spec §9.3) — the orchestrator creates the regular
+pymongo indexes itself at startup. The version-controlled definition lives in
+[`atlas/vector-index.json`](atlas/vector-index.json): `embedding` field,
+**1024 dimensions, cosine** (matching `MongoDB/voyage-4-nano`), with
+`repository_id` and `branch` as filter fields (spec §9.1 retrieval filters).
+
+```bash
+atlas clusters search indexes create \
+  --clusterName <your-cluster> \
+  --file Infrastructure/atlas/vector-index.json
+atlas clusters search indexes list --clusterName <your-cluster> \
+  --db repo_embed --collection chunks   # wait for status READY
+```
+
+If `embedding.model` ever changes, its `/v1/health` `dimensions` is the
+source of truth for `numDimensions` — recreate the index and re-index from
+scratch (delete the branch's `indexing_state` document so the next run
+re-embeds). Never mix vectors from different models in one index.
+
 ## Installing
 
 ```bash
@@ -92,7 +157,11 @@ config:
 
   # --- Embedding (spec §8) -------------------------------------------------
   embedding:
-    model: voyage-4-nano              # default
+    model: MongoDB/voyage-4-nano      # public on Hugging Face (Apache-2.0),
+                                      # 1024-dim, cosine — a sentence-
+                                      # transformers model, loaded locally
+    prompt_name: "document"           # asymmetric retrieval model: index with
+                                      # the document prompt, query with "query"
     batch_size: 16                    # unset/conservative until benchmarked
     max_concurrent_inference_per_instance: 1  # per-service-instance ceiling
     device: auto                      # auto | cpu | a GPU device
@@ -153,13 +222,21 @@ How the plumbing works, since it matters for updates:
   over the config: when `helm upgrade` changes the ConfigMap, the annotation
   changes too, and the rollout happens automatically.
 
-The blessed update path:
+The blessed update path for **inventory changes** (what gets indexed) is the
+operator script: edit `inventory.yaml` at the repo root, then
+`scripts/repo-embed apply` — it splices the inventory into the values file's
+marker-delimited managed region, validates the render, and upgrades. For
+everything else (sizing, schedules, model settings), edit your values overlay
+and upgrade by hand:
 
 ```bash
-# 1. Edit my-values.yaml (keep it version-controlled — spec §5).
-# 2. Upgrade:
+# Inventory change (branches / paths / extensions / repo):
+$EDITOR inventory.yaml && scripts/repo-embed apply
+
+# Any other values change:
 helm upgrade repo-embed ./Infrastructure -n repo-embed --values my-values.yaml
-# 3. Watch the rollout:
+
+# Watch the rollout:
 kubectl -n repo-embed rollout status deploy/repo-embed-repo-embed-chunker
 kubectl -n repo-embed rollout status deploy/repo-embed-repo-embed-embedder
 ```
@@ -188,7 +265,10 @@ Two cautions:
 
 Runs are scheduled (daily by default); nothing in Git triggers them — each
 run diffs the configured branches and no-ops cleanly when nothing changed.
-You gotta start somewheres, so there are two ways to fire one off by hand:
+You gotta start somewheres, so there are three ways to fire one off by hand:
+
+**The operator script** (easiest): `scripts/repo-embed run --wait` — creates
+the Job, waits, and prints the outcome.
 
 **One-off, no helm involvement** — clone the CronJob into a Job:
 
@@ -220,6 +300,7 @@ already current exits successfully as a no-op.
 | --- | --- | --- |
 | `orchestrator.schedule` | `0 2 * * *` | Daily run schedule (spec §10) |
 | `orchestrator.backoffLimit` | `3` | Job retries after the initial attempt — **hard-capped at 3**, the chart refuses to render higher (spec §5, §10) |
+| `orchestrator.workDir.persist` | `false` | PVC-backed Git mirror reused across runs; enable for large repos |
 | `chunker.replicaCount` | `2` | Chunker pool size; bounds parse-request concurrency |
 | `embedder.replicaCount` | `2` | Embedding pool size — one in-flight event per worker, so this *is* `embedding.worker_replicas` (spec §8) |
 | `embedding.modelCache.enabled` | `true` | PVC for the model download; `false` → `emptyDir` |

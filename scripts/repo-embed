@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# =============================================================================
+# repo-embed — operator helper for the repository embedding pipeline.
+#
+# Prereqs: kubectl + helm, cluster access, and the Secret already written
+# (ATLAS_URI, REDIS_URL, and GIT_CLONE_URL for private repos).
+#
+#   scripts/repo-embed apply [--dry-run]   splice inventory.yaml into the Helm
+#                                          values file (marker-delimited sed
+#                                          splice), validate, helm upgrade
+#   scripts/repo-embed run [name] [--wait] kick off an ad-hoc indexing run
+#   scripts/repo-embed status              recent runs + pipeline health
+#
+# Overridable via env: RELEASE NAMESPACE CHART_DIR VALUES INVENTORY SECRET
+#                     EXTRA_VALUES (an environment overlay applied after VALUES,
+#                     e.g. smaller resources on a local cluster)
+# =============================================================================
+set -euo pipefail
+
+RELEASE="${RELEASE:-repo-embed}"
+NAMESPACE="${NAMESPACE:-default}"
+CHART_DIR="${CHART_DIR:-Infrastructure}"
+VALUES="${VALUES:-Infrastructure/values.yaml}"
+EXTRA_VALUES="${EXTRA_VALUES:-}"
+INVENTORY="${INVENTORY:-inventory.yaml}"
+SECRET="${SECRET:-repo-embed-secrets}"
+
+# Marker lines inside the values file's config: block (two-space indent).
+BEGIN_MARK='# --- BEGIN MANAGED INVENTORY'
+END_MARK='# --- END MANAGED INVENTORY'
+
+# Mirror templates/_helpers.tpl fullname: release name, suffixed with the
+# chart name only when the release doesn't already contain it.
+if [[ "$RELEASE" == *"repo-embed"* ]]; then
+  FULLNAME="$RELEASE"
+else
+  FULLNAME="$RELEASE-repo-embed"
+fi
+CRONJOB="$FULLNAME-orchestrator"
+
+die() { echo "repo-embed: error: $*" >&2; exit 1; }
+
+preflight() {
+  command -v kubectl >/dev/null || die "kubectl not found"
+  kubectl -n "$NAMESPACE" get secret "$SECRET" >/dev/null 2>&1 \
+    || die "secret '$SECRET' not found in namespace '$NAMESPACE'.
+       Create it first, e.g.:
+         kubectl -n $NAMESPACE create secret generic $SECRET \\
+           --from-literal=ATLAS_URI='mongodb+srv://...' \\
+           --from-literal=REDIS_URL='redis://...:6379/0' \\
+           --from-literal=GIT_CLONE_URL='https://x-access-token:<TOKEN>@github.com/org/repo.git'"
+}
+
+cmd_apply() {
+  local dry_run=false
+  [[ "${1:-}" == "--dry-run" ]] && dry_run=true
+
+  [[ -f "$INVENTORY" ]] || die "inventory file '$INVENTORY' not found"
+  [[ -f "$VALUES" ]] || die "values file '$VALUES' not found"
+  grep -qF "$BEGIN_MARK" "$VALUES" || die "no BEGIN marker in $VALUES — cannot splice safely"
+  grep -qF "$END_MARK" "$VALUES" || die "no END marker in $VALUES — cannot splice safely"
+
+  # Build the managed block: a provenance comment, then the inventory verbatim
+  # at config: indentation (2 spaces). Both marker lines stay in the values
+  # file; only the content between them is replaced.
+  local block backup
+  block="$(mktemp)"; backup="$(mktemp)"
+  {
+    echo "  # auto-generated from $INVENTORY — do not edit by hand"
+    sed -e 's/^/  /' -e 's/^  $//' "$INVENTORY"
+  } > "$block"
+  cp "$VALUES" "$backup"
+
+  # sed splice: print the block after the BEGIN line, drop everything between
+  # the markers (BSD and GNU sed compatible).
+  sed -i '' -e "/^  $BEGIN_MARK/r $block" -e "/^  $BEGIN_MARK/,/^  $END_MARK/{//!d;}" "$VALUES"
+
+  # Validate before touching the cluster: the chart must render with the new
+  # values, or we restore and stop.
+  local extra_flags=()
+  [[ -n "$EXTRA_VALUES" ]] && extra_flags=(-f "$EXTRA_VALUES")
+  if ! helm template "$RELEASE" "$CHART_DIR" -n "$NAMESPACE" -f "$VALUES" "${extra_flags[@]}" >/dev/null; then
+    cp "$backup" "$VALUES"
+    rm -f "$block" "$backup"
+    die "helm template failed with the spliced values — restored $VALUES; fix $INVENTORY and retry"
+  fi
+  rm -f "$block" "$backup"
+  echo "repo-embed: spliced $INVENTORY into $VALUES and validated the render"
+
+  if $dry_run; then
+    echo "repo-embed: --dry-run: skipping helm upgrade"
+    return 0
+  fi
+  preflight
+  helm upgrade "$RELEASE" "$CHART_DIR" -n "$NAMESPACE" -f "$VALUES" "${extra_flags[@]}"
+  echo "repo-embed: release upgraded. Watch: kubectl -n $NAMESPACE rollout status deploy -l app.kubernetes.io/instance=$RELEASE"
+  echo "repo-embed: kick a run now with: scripts/repo-embed run"
+}
+
+cmd_run() {
+  local name="" wait=false
+  for arg in "$@"; do
+    case "$arg" in
+      --wait) wait=true ;;
+      *) name="$arg" ;;
+    esac
+  done
+  preflight
+  name="${name:-manual-$(date +%Y%m%d-%H%M%S)}"
+  kubectl -n "$NAMESPACE" create job "$name" --from="cronjob/$CRONJOB"
+  echo "repo-embed: started job '$name'"
+  if $wait; then
+    kubectl -n "$NAMESPACE" wait --for=condition=complete "job/$name" --timeout=7200s \
+      || { kubectl -n "$NAMESPACE" logs "job/$name" --tail=50; die "run failed — full logs: kubectl -n $NAMESPACE logs job/$name"; }
+  fi
+  kubectl -n "$NAMESPACE" logs "job/$name" --tail=5 || true
+}
+
+cmd_status() {
+  preflight
+  echo "== pods =="
+  kubectl -n "$NAMESPACE" get pods -l "app.kubernetes.io/instance=$RELEASE" -o wide
+  echo
+  echo "== recent runs =="
+  kubectl -n "$NAMESPACE" get jobs --sort-by=.metadata.creationTimestamp | tail -5
+  local last
+  last="$(kubectl -n "$NAMESPACE" get jobs --sort-by=.metadata.creationTimestamp -o name | tail -1)"
+  if [[ -n "$last" ]]; then
+    echo
+    echo "== last run outcome ($last) =="
+    kubectl -n "$NAMESPACE" logs "$last" --tail=2 || true
+  fi
+}
+
+case "${1:-}" in
+  apply)  shift; cmd_apply "$@" ;;
+  run)    shift; cmd_run "$@" ;;
+  status) cmd_status ;;
+  *)      sed -n '2,17p' "$0"; exit 1 ;;
+esac

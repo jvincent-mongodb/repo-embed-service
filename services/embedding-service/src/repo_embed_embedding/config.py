@@ -22,7 +22,11 @@ DEFAULT_MAX_BATCH = 32
 class EmbeddingSection(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    model: str = "voyage-4-nano"
+    model: str = "MongoDB/voyage-4-nano"  # public Hugging Face model id
+    # Asymmetric retrieval models (e.g. voyage-4-nano) define query/document
+    # prompts but apply none by default; "document" prefixes indexed chunks.
+    # Consumers should embed queries with the model's "query" prompt.
+    prompt_name: str | None = None
     batch_size: int | None = None  # unset by default (spec §5)
     max_concurrent_inference_per_instance: int = 1
     cpu_threads: int | None = None

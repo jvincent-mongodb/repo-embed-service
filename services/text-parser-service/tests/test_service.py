@@ -69,3 +69,28 @@ def test_health(client):
     }
     assert body["formats"] == ["markdown", "rst", "text"]
     assert body["max_concurrent_parse"] == 1
+
+
+def test_txt_with_rst_structure_is_parsed_as_rst():
+    # Snooty convention (MongoDB docs): reStructuredText lives in .txt files.
+    from repo_embed_textparse.parser import TextParser
+
+    outcome = TextParser().parse(
+        path="content/agentengine/source/index.txt",
+        content="Agent Engine\n============\n\nIntro.\n\nGet Started\n-----------\n\nDo it.\n",
+    )
+    assert outcome.status == "ok"
+    assert outcome.language == "text"
+    names = [s.name for s in outcome.sections]
+    assert names == ["Agent Engine"]
+
+
+def test_plain_txt_falls_back_to_paragraphs():
+    from repo_embed_textparse.parser import TextParser
+
+    outcome = TextParser().parse(
+        path="notes.txt", content="just some prose.\n\nanother paragraph.\n"
+    )
+    assert outcome.status == "ok"
+    assert outcome.sections[0].kind == "document"
+    assert len(outcome.sections[0].children) == 2

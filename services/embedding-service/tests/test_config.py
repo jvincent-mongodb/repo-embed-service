@@ -19,7 +19,7 @@ from repo_embed_embedding.config import (
 def test_defaults_match_spec():
     config = EmbeddingServiceConfig.model_validate({})
 
-    assert config.embedding.model == "voyage-4-nano"
+    assert config.embedding.model == "MongoDB/voyage-4-nano"
     assert config.embedding.batch_size is None  # unset by default (spec §5)
     assert config.max_batch == DEFAULT_MAX_BATCH  # bounded anyway (spec §8)
     assert config.embedding.max_concurrent_inference_per_instance == 1

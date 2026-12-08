@@ -27,7 +27,7 @@ def test_minimal_config_uses_spec_defaults():
     assert cfg.chunking.max_tokens is None  # unset by default (spec 5)
     assert cfg.chunking.strategy == "logical-section"
     assert cfg.chunking.overlap_tokens == 0
-    assert cfg.embedding.model == "voyage-4-nano"
+    assert cfg.embedding.model == "MongoDB/voyage-4-nano"
     assert cfg.embedding.max_inflight_per_worker == 1
     assert cfg.concurrency == 1
     assert cfg.oversized_policy == "skip"
@@ -77,3 +77,25 @@ def test_overlap_must_be_below_max_tokens():
 def test_bad_extension_fails():
     with pytest.raises(ValidationError):
         Config.model_validate(_cfg(include_extensions=["py"]))
+
+
+def test_redacted_dump_keeps_env_references_and_strips_url_credentials():
+    from repo_embed_orchestrator.config import redacted_dump
+
+    cfg = Config.model_validate(
+        _cfg(repository_url="https://x-access-token:SECRET@github.com/org/repo.git")
+    )
+    dumped = redacted_dump(cfg)
+
+    assert dumped["repository_url"] == "https://***@github.com/org/repo.git"
+    assert dumped["atlas"]["uri"] == "env:ATLAS_URI"  # env refs name, not contain
+    assert dumped["redis"]["url"] == "env:REDIS_URL"
+
+    cfg_env = Config.model_validate(_cfg(repository_url="env:GIT_CLONE_URL"))
+    assert redacted_dump(cfg_env)["repository_url"] == "env:GIT_CLONE_URL"
+
+    cfg_secret = Config.model_validate(
+        _cfg(atlas={"uri": "mongodb+srv://u:p@h/db", "database": "db",
+                    "chunk_collection": "c", "state_collection": "s"})
+    )
+    assert redacted_dump(cfg_secret)["atlas"]["uri"] == "***"

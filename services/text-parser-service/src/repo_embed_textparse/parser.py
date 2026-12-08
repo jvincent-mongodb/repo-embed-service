@@ -18,10 +18,21 @@ from .sections import ParseOutcome, Section
 
 log = logging.getLogger("repo_embed_textparse.parser")
 
+def _parse_text_format(content: str) -> list[Section]:
+    """``.txt`` files: try RST structure first (docs systems like Snooty —
+    e.g. the MongoDB docs monorepo — keep reStructuredText in .txt files);
+    if no headings are found, fall back to flat paragraph blocks. Both paths
+    are deterministic."""
+    sections = rst.parse_rst(content)
+    if sections:
+        return sections
+    return text.parse_text(content)
+
+
 _PARSERS = {
     "markdown": markdown.parse_markdown,
     "rst": rst.parse_rst,
-    "text": text.parse_text,
+    "text": _parse_text_format,
 }
 
 

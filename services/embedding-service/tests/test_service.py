@@ -92,6 +92,7 @@ def test_health_exposes_model_identity_and_limits(client):
         "status": "ok",
         "model": "voyage-4-nano",
         "dimensions": 4,
+        "prompt_name": None,
         "max_batch": 3,
         "max_concurrent_inference": 1,
     }

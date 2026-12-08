@@ -10,7 +10,10 @@ apply bounded retry to transient errors only.
 """
 from __future__ import annotations
 
+import logging
 from typing import Protocol
+
+log = logging.getLogger("repo_embed_embedding.model")
 
 _MESSAGE_HINTS = (
     "timed out",
@@ -58,10 +61,12 @@ class SentenceTransformerBackend:
         *,
         device: str = "auto",
         cpu_threads: int | None = None,
+        prompt_name: str | None = None,
     ):
         self._model_name = model
         self._device = None if device == "auto" else device
         self._cpu_threads = cpu_threads
+        self._prompt_name = prompt_name
         self._model = None
         self._dimensions = 0
 
@@ -72,6 +77,10 @@ class SentenceTransformerBackend:
     @property
     def dimensions(self) -> int:
         return self._dimensions
+
+    @property
+    def prompt_name(self) -> str | None:
+        return self._prompt_name
 
     def load(self) -> None:
         try:
@@ -90,23 +99,43 @@ class SentenceTransformerBackend:
                 "(pip install 'repo-embed-embedding[model]')"
             ) from exc
         try:
-            self._model = SentenceTransformer(self._model_name, device=self._device)
+            model_kwargs = {}
+            effective_device = self._device
+            if effective_device is None:
+                effective_device = "cuda" if torch.cuda.is_available() else "cpu"
+            if effective_device == "cpu":
+                # Some models (e.g. voyage-4-nano) default to bfloat16, which
+                # is significantly slower on CPU; float32 is the CPU baseline.
+                model_kwargs["dtype"] = torch.float32
+            self._model = SentenceTransformer(
+                self._model_name, device=self._device, model_kwargs=model_kwargs or None
+            )
         except Exception as exc:
             raise InferenceError(
                 f"failed to load model {self._model_name}: {exc}"
             ) from exc
-        dimensions = self._model.get_sentence_embedding_dimension()
-        if not dimensions:
-            raise InferenceError(
-                f"model {self._model_name} reports no embedding dimension"
+        # Self-calibrate the reported dimension from a real embedding: some
+        # models report a dimension that disagrees with their actual output
+        # (voyage-4-nano reports 2048 via the runtime but emits 1024-length
+        # vectors). The stored/written dimension must be the real vector
+        # length or the Atlas vector index and every record would be wrong.
+        probe = self.embed(["dimension probe"])  # one vector in, one out
+        probed = len(probe[0])
+        reported = self._model.get_sentence_embedding_dimension()
+        if reported and int(reported) != probed:
+            log.warning(
+                "dimension_mismatch",
+                extra={"reported": int(reported), "actual": probed},
             )
-        self._dimensions = int(dimensions)
+        self._dimensions = probed
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         if self._model is None:
             raise InferenceError("model is not loaded")
         try:
-            vectors = self._model.encode(list(texts), convert_to_numpy=True)
+            vectors = self._model.encode(
+                list(texts), convert_to_numpy=True, prompt_name=self._prompt_name
+            )
         except Exception as exc:
             raise InferenceError(
                 f"inference failed: {exc}", transient=_looks_transient(exc)
