@@ -9,6 +9,8 @@ Development spec: [Repository Chunking and Embedding Service — Development Spe
 
 ## Architecture
 
+![Pipeline architecture](docs/architecture.png)
+
 A scheduled run produces UUID-backed per-file artifacts; Redis carries `new_file` and
 `new_chunk` events between worker pools; an intermediate data store holds file/chunk
 artifacts; chunk and run-state records persist in MongoDB Atlas. Stages communicate
